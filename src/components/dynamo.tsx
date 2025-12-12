@@ -161,7 +161,11 @@ export function Dynamo() {
         <div className="w-full bg-gray-700/50 rounded-full h-2.5 mt-2 overflow-hidden">
           <div
             className="bg-accent h-2.5 rounded-full transition-all duration-300"
-            style={{ width: `${Math.min(100, brightness * 100)}%` }}
+            style={{ 
+              width: `${Math.min(100, brightness * 100)}%`,
+              boxShadow: `0 0 ${brightness * 15}px ${brightness * 5}px hsla(55, 100%, 50%, ${brightness * 0.7})`,
+              opacity: brightness > 0.1 ? 1 : 0.5,
+            }}
           ></div>
         </div>
       </div>
@@ -191,4 +195,3 @@ const GlobalAnimationStyle = () => (
 GlobalAnimationStyle.displayName = "GlobalAnimationStyle";
 
 (Dynamo as any).GlobalAnimationStyle = GlobalAnimationStyle;
-

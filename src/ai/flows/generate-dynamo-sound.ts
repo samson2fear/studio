@@ -47,7 +47,7 @@ const generateDynamoSoundFlow = ai.defineFlow(
           },
         },
       },
-      prompt: `Generate a dynamo turning sound, simulating the sound of a dynamo rotating at a speed of ${input.rotationSpeed} RPM.`,
+      prompt: `Generate a continuous, rhythmic, and mechanical dynamo cranking sound. The sound should have a distinct 'click' with each rotation, and the speed of the clicks and the mechanical whirring sound should increase proportionally with the rotation speed of ${input.rotationSpeed} RPM. The sound should resemble a hand-cranked emergency flashlight or radio.`,
     });
     if (!media) {
       throw new Error('no media returned');
