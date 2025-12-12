@@ -12,6 +12,7 @@ export function Dynamo() {
   const [rotation, setRotation] = useState(0);
   const [speed, setSpeed] = useState(0);
   const [brightness, setBrightness] = useState(0);
+  const [hasCameraPermission, setHasCameraPermission] = useState(false);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const centerRef = useRef({ x: 0, y: 0 });
@@ -22,9 +23,48 @@ export function Dynamo() {
   const windDownRef = useRef<number | null>(null);
   const apiCallTimerRef = useRef<NodeJS.Timeout | null>(null);
   const isApiCallInFlight = useRef(false);
+  const trackRef = useRef<MediaStreamTrack | null>(null);
+
+
+  useEffect(() => {
+    const getCameraPermission = async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+        const track = stream.getVideoTracks()[0];
+        if (track.getCapabilities().torch) {
+            trackRef.current = track;
+            setHasCameraPermission(true);
+        } else {
+            console.log("Torch not available");
+             toast({
+              variant: 'destructive',
+              title: 'Flashlight not available',
+              description: 'Your device does not support flashlight control.',
+            });
+        }
+      } catch (error) {
+        console.error('Error accessing camera:', error);
+        setHasCameraPermission(false);
+        toast({
+          variant: 'destructive',
+          title: 'Camera Access Denied',
+          description: 'Please enable camera permissions in your browser settings to use the flashlight.',
+        });
+      }
+    };
+
+    getCameraPermission();
+
+    return () => {
+        if (trackRef.current) {
+            trackRef.current.stop();
+        }
+    }
+  }, [toast]);
+
 
   const startWindDown = useCallback(() => {
-    const animate = (timestamp: number) => {
+    const animate = () => {
       setSpeed((prevSpeed) => {
         const newSpeed = prevSpeed * 0.95;
         if (newSpeed < 0.1) {
@@ -89,45 +129,76 @@ export function Dynamo() {
   useEffect(() => {
     if (apiCallTimerRef.current) clearTimeout(apiCallTimerRef.current);
 
-    if (speed > 1 && !isApiCallInFlight.current) {
-      apiCallTimerRef.current = setTimeout(async () => {
-        isApiCallInFlight.current = true;
-        try {
-          const [brightnessRes, soundRes] = await Promise.all([
-            getFlashlightBrightness({ rotationSpeed: speed }),
-            getDynamoSound({ rotationSpeed: speed }),
-          ]);
-          setBrightness(brightnessRes.brightness);
-          if (audioRef.current && soundRes.media) {
+    const callApi = async () => {
+      isApiCallInFlight.current = true;
+      try {
+        const [brightnessRes, soundRes] = await Promise.all([
+          getFlashlightBrightness({ rotationSpeed: speed }),
+          getDynamoSound({ rotationSpeed: speed }),
+        ]);
+        setBrightness(brightnessRes.brightness);
+
+        if (trackRef.current && hasCameraPermission) {
+            try {
+                await trackRef.current.applyConstraints({
+                    advanced: [{ torch: true, intensity: brightnessRes.brightness }]
+                });
+            } catch(err) {
+                 try {
+                     await trackRef.current.applyConstraints({
+                        advanced: [{ torch: true }]
+                    });
+                 } catch(err) {
+                    console.error("Failed to turn on torch", err)
+                 }
+            }
+        }
+
+        if (audioRef.current && soundRes.media) {
+          const isPlaying = audioRef.current.currentTime > 0 && !audioRef.current.paused && !audioRef.current.ended && audioRef.current.readyState > 2;
+          
+          if (!isPlaying) {
             audioRef.current.src = soundRes.media;
-            audioRef.current.play().catch(() => {
-              // User may need to interact first
+            audioRef.current.play().catch((err) => {
+              console.log("Audio play failed, user may need to interact first", err)
             });
           }
-        } catch (error) {
-          console.error('AI call failed:', error);
-          toast({
-            variant: "destructive",
-            title: "Error",
-            description: "Could not generate effects. Please try again.",
-          });
-        } finally {
-          isApiCallInFlight.current = false;
         }
-      }, 350);
+      } catch (error) {
+        console.error('AI call failed:', error);
+        toast({
+          variant: "destructive",
+          title: "Error",
+          description: "Could not generate effects. Please try again.",
+        });
+      } finally {
+        isApiCallInFlight.current = false;
+      }
+    };
+
+    if (speed > 1 && !isApiCallInFlight.current) {
+      apiCallTimerRef.current = setTimeout(callApi, 350);
     }
 
     if (speed <= 1) {
       setBrightness(0);
+      if (trackRef.current && hasCameraPermission) {
+        try {
+            trackRef.current.applyConstraints({ advanced: [{ torch: false }]});
+        } catch(e) {
+            // ignore
+        }
+      }
       if (audioRef.current) {
         audioRef.current.pause();
+        audioRef.current.currentTime = 0;
       }
     }
 
     return () => {
       if (apiCallTimerRef.current) clearTimeout(apiCallTimerRef.current);
     };
-  }, [speed, toast]);
+  }, [speed, toast, hasCameraPermission]);
 
   return (
     <div
@@ -144,6 +215,7 @@ export function Dynamo() {
         style={{
           background: `radial-gradient(circle, hsla(55, 100%, 50%, ${brightness * 0.8}) 0%, hsla(55, 100%, 50%, 0) 60%)`,
           transform: `scale(${1 + brightness * 0.5})`,
+          boxShadow: `0 0 ${brightness * 80}px ${brightness * 20}px hsla(55, 100%, 50%, ${brightness * 0.5})`
         }}
       />
       <div className="absolute w-full h-full rounded-full border-4 border-dashed border-gray-600/50 animate-pulse-slow"/>
@@ -170,7 +242,7 @@ export function Dynamo() {
         </div>
       </div>
       
-      <audio ref={audioRef} loop />
+      <audio ref={audioRef} />
     </div>
   );
 }
